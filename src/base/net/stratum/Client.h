@@ -23,13 +23,18 @@
 
 #include <bitset>
 #include <map>
+#include <string>
 #include <uv.h>
+#include <deque>
 #include <vector>
 
 
 #include "base/kernel/interfaces/IDnsListener.h"
 #include "base/kernel/interfaces/ILineListener.h"
+/* Normal stratum clients own algo/algo-perf negotiation state without changing the generic IClient contract. */
+#include "base/net/stratum/AlgoSwitch.h"
 #include "base/net/stratum/BaseClient.h"
+#include "base/net/stratum/GetjobCooldown.h"
 #include "base/net/stratum/Job.h"
 #include "base/net/stratum/Pool.h"
 #include "base/net/stratum/SubmitResult.h"
@@ -47,19 +52,36 @@ namespace xmrig {
 class DnsRequest;
 class IClientListener;
 class JobResult;
+/* Client exposes concrete wrappers used by nonce splitters after they verify the upstream is a normal Client. */
+class Miner;
 
 
-class Client : public BaseClient, public IDnsListener, public ILineListener
+/* AlgoSwitch stays private to Client so pool-specific methods do not leak into IClient or other upstream types. */
+class Client : public BaseClient, public IDnsListener, public ILineListener, private AlgoSwitch
 {
 public:
     XMRIG_DISABLE_COPY_MOVE_DEFAULT(Client)
 
     constexpr static uint64_t kConnectTimeout   = 20 * 1000;
     constexpr static uint64_t kResponseTimeout  = 20 * 1000;
-    constexpr static size_t kMaxSendBufferSize  = 1024 * 16;
+    /* Pools may rate-limit login and pre-share getjob requests per source IP. */
+    constexpr static uint64_t kUpstreamRequestWindow = 1000;
+    constexpr static uint8_t kUpstreamRequestsPerWindow = 4;
+    constexpr static size_t kMaxSendBufferSize  = 256 * 1024;
 
     Client(int id, const char *agent, IClientListener *listener);
     ~Client() override;
+
+    const char *tag() const override;
+    inline uintptr_t logId() const noexcept { return m_key; }
+    const char *lastError() const;
+
+    /* Public wrappers let nonce splitters update normal stratum clients while avoiding pool-specific IClient methods. */
+    bool tryMiner(const Miner *miner, int upstreamCount) const;
+    bool requiresPearlLogin(const Miner *miner) const;
+    void addMiner(const Miner *miner);
+    void removeMiner(const Miner *miner);
+    void setAlgoPerfSameThreshold(uint64_t percent);
 
 protected:
     bool disconnect() override;
@@ -72,6 +94,8 @@ protected:
     void connect() override;
     void connect(const Pool &pool) override;
     void deleteLater() override;
+    /* Reset default algo-switch capabilities when a client is pointed at a new pool. */
+    void setPool(const Pool &pool) override;
     void tick(uint64_t now) override;
 
     void onResolved(const DnsRecords &records, int status, const char *error) override;
@@ -87,18 +111,35 @@ protected:
     inline void setPoolUrl(const char *url)                                 { m_pool.setUrl(url); }
 
     virtual bool parseLogin(const rapidjson::Value &result, int *code);
+    /* getjob responses use the same request id as login but return a job-shaped result with refreshed algo data. */
+    virtual bool parseGetjob(const rapidjson::Value &result, int *code);
     virtual void login();
+    /* getjob refreshes upstream work after miner capability changes without reconnecting the pool client. */
+    virtual void getjob();
     virtual void parseNotification(const char* method, const rapidjson::Value& params, const rapidjson::Value& error);
 
-    bool close();
+    bool close(const char *reason = nullptr);
     virtual void onClose();
 
 private:
     class Socks5;
     class Tls;
 
-    bool parseJob(const rapidjson::Value &params, int *code);
+    bool parseJob(const rapidjson::Value &params, int *code, const rapidjson::Value *payload = nullptr);
+    bool parseNativeNotify(const rapidjson::Value &message);
+    bool parseNativeObjectJob(const rapidjson::Value &message);
+    int64_t submitNative(const JobResult &result);
+    void parseNativeControl(const rapidjson::Value &message);
+    void parseNativeSubscribe(const rapidjson::Value &result);
+    void setNativeMetadata(const rapidjson::Value &result, bool notifyCurrentJob = false);
+    bool setNativePrefix(const char *prefix, uint32_t remainingBytes, const rapidjson::Value *message = nullptr);
+    void captureLogOffered(const rapidjson::Value &params);
+    void setLogCloseReason(const char *reason);
+    void clearLogCloseReason();
+    static std::string logText(const char *text);
+    int64_t send(const rapidjson::Value &obj, bool pearl);
     bool send(BIO *bio);
+    void subscribeNative();
     bool verifyAlgorithm(const Algorithm &algorithm, const char *algo) const;
     bool write(const uv_buf_t &buf);
     int resolve(const String &host);
@@ -109,6 +150,8 @@ private:
     void parseExtensions(const rapidjson::Value &result);
     void parseResponse(int64_t id, const rapidjson::Value &result, const rapidjson::Value &error);
     void ping();
+    void sendGetjob();
+    void sendGetjobRequest();
     void read(ssize_t nread, const uv_buf_t *buf);
     void reconnect();
     void setState(SocketState state);
@@ -133,14 +176,39 @@ private:
     std::shared_ptr<DnsRequest> m_dns;
     std::vector<char> m_sendBuf;
     std::vector<char> m_tempBuf;
+    size_t m_maxWriteQueueSize  = kMaxSendBufferSize;
+    String m_nativeControl;
+    String m_nativeControlAlgo;
+    String m_nativePrefix;
+    String m_nativeTarget;
+    uint32_t m_nativeNonceSize        = 0;
+    bool m_nativeRequested            = false;
+    bool m_pearlLogin                 = false;
+    bool m_nativeSubscribed           = false;
+    bool m_nativePrefixUpdated        = false;
+    const rapidjson::Value *m_currentMessage = nullptr;
     String m_rpcId;
+    mutable std::string m_logTag;
+    std::string m_logOffered;
+    std::string m_logCloseReason;
     Tls *m_tls                  = nullptr;
     uint64_t m_expire           = 0;
+    bool m_loginPending         = false;
+    bool m_loginInFlight        = false;
+    bool m_getjobDirty          = false;
+    bool m_getjobInFlight       = false;
+    std::string m_getjobAlgos;
+    GetjobCooldown m_getjobCooldown;
     uint64_t m_jobs             = 0;
     uint64_t m_keepAlive        = 0;
     uintptr_t m_key             = 0;
     uv_tcp_t *m_socket          = nullptr;
 
+    static uint64_t m_loginWindow;
+    static uint64_t m_getjobWindow;
+    static uint8_t m_loginWindowCount;
+    static uint8_t m_getjobWindowCount;
+    static std::deque<Client *> m_getjobQueue;
     static Storage<Client> m_storage;
 };
 

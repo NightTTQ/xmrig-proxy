@@ -1,3 +1,26 @@
+# v6.27.0-Ponder
+- Synced upstream v6.27.0, including FCMP++ updates, daemon TLS fingerprint verification and SOCKS5 support, and OpenSSL and Windows build fixes.
+- Added [native Stratum](doc/NATIVE_STRATUM.md), algorithm switching, Pearl proof forwarding and offline integration tests.
+- Added Linux ARM64 and macOS Intel packages. Standard Linux builds now use Ubuntu 24.04.
+- Added [pool-triggered IP bans](doc/IP_BANS.md). The default is 24 hours, including for existing configurations. Set `ip-ban-hours` to 0 to disable bans.
+- Raised the Pearl proof frame limit to 12 MiB and bounded the TLS and pending control message write queue at 16 MiB.
+- Throttled repeated upstream template error logs while keeping error recovery active.
+
+# v6.27.0
+- [#600](https://github.com/xmrig/xmrig-proxy/pull/600) Updated FCMP++ block template layout.
+- [#604](https://github.com/xmrig/xmrig-proxy/pull/604) Fixed `SubmitEvent` memory leak in custom-diff submit.
+- [#605](https://github.com/xmrig/xmrig-proxy/pull/605) Updated FCMP++ solo mining code for beta stressnet v3.
+- [#3808](https://github.com/xmrig/xmrig/pull/3808) Fixed build with OpenSSL 4.0.
+- [#3857](https://github.com/xmrig/xmrig/pull/3857) DaemonClient: check TLS fingerprint, use SOCKS5 if configured, fixed socket leak when ZMQ connect fails.
+- Fixed build with OpenSSL 3 and newer built without the deprecated API.
+- Fixed build with libuv 1.53.0 on Windows.
+- Fixed build with Clang on Windows ARM64 (MSYS2).
+
+# v6.26.0
+- [#598](https://github.com/xmrig/xmrig-proxy/pull/598) **Added support for RandomX v2.**
+- [#590](https://github.com/xmrig/xmrig-proxy/pull/590) Solo mining: added support for FCMP++ hardfork.
+- [#597](https://github.com/xmrig/xmrig-proxy/pull/597) Fixed keepalive timer logic.
+
 # v6.24.0
 - [#3678](https://github.com/xmrig/xmrig/pull/3678) Improved IPv6 support: the new default settings use IPv6 equally with IPv4.
 

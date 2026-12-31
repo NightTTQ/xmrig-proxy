@@ -46,7 +46,14 @@ xmrig::Job::Job(bool nicehash, const Algorithm &algorithm, const String &clientI
 
 bool xmrig::Job::isEqual(const Job &other) const
 {
-    return m_id == other.m_id && m_clientId == other.m_clientId && isEqualBlob(other) && m_target == other.m_target;
+    return m_id == other.m_id && m_clientId == other.m_clientId && isEqualBlob(other) && m_target == other.m_target
+#   ifdef XMRIG_PROXY_PROJECT
+        && m_nativePayload == other.m_nativePayload && m_nativeControl == other.m_nativeControl
+        && m_nativeTarget == other.m_nativeTarget && m_nativePrefix == other.m_nativePrefix
+        && m_nativeNonceOffset == other.m_nativeNonceOffset
+        && m_nativeNonceSize == other.m_nativeNonceSize && m_nativeTargetBigEndian == other.m_nativeTargetBigEndian
+#   endif
+        ;
 }
 
 
@@ -154,6 +161,12 @@ bool xmrig::Job::setTarget(const char *target)
 
 size_t xmrig::Job::nonceOffset() const
 {
+#   ifdef XMRIG_PROXY_PROJECT
+    if (m_nativeNonceSize) {
+        return m_nativeNonceOffset;
+    }
+#   endif
+
     switch (algorithm().family()) {
     case Algorithm::KAWPOW:
         return 32;
@@ -249,6 +262,13 @@ void xmrig::Job::copy(const Job &other)
 #   ifdef XMRIG_PROXY_PROJECT
     m_rawSeedHash = other.m_rawSeedHash;
     m_rawSigKey   = other.m_rawSigKey;
+    m_nativePayload = other.m_nativePayload;
+    m_nativeControl = other.m_nativeControl;
+    m_nativeTarget = other.m_nativeTarget;
+    m_nativePrefix = other.m_nativePrefix;
+    m_nativeNonceOffset = other.m_nativeNonceOffset;
+    m_nativeNonceSize = other.m_nativeNonceSize;
+    m_nativeTargetBigEndian = other.m_nativeTargetBigEndian;
 
     memcpy(m_rawBlob, other.m_rawBlob, sizeof(m_rawBlob));
     memcpy(m_rawTarget, other.m_rawTarget, sizeof(m_rawTarget));
@@ -269,6 +289,7 @@ void xmrig::Job::copy(const Job &other)
     m_minerTxExtraNonceOffset = other.m_minerTxExtraNonceOffset;
     m_minerTxExtraNonceSize = other.m_minerTxExtraNonceSize;
     m_minerTxMerkleTreeBranch = other.m_minerTxMerkleTreeBranch;
+    m_minerTxMerkleTreePath = other.m_minerTxMerkleTreePath;
     m_hasViewTag = other.m_hasViewTag;
 #   else
     memcpy(m_ephPublicKey, other.m_ephPublicKey, sizeof(m_ephPublicKey));
@@ -304,6 +325,13 @@ void xmrig::Job::move(Job &&other)
 #   ifdef XMRIG_PROXY_PROJECT
     m_rawSeedHash = std::move(other.m_rawSeedHash);
     m_rawSigKey   = std::move(other.m_rawSigKey);
+    m_nativePayload = std::move(other.m_nativePayload);
+    m_nativeControl = std::move(other.m_nativeControl);
+    m_nativeTarget = std::move(other.m_nativeTarget);
+    m_nativePrefix = std::move(other.m_nativePrefix);
+    m_nativeNonceOffset = other.m_nativeNonceOffset;
+    m_nativeNonceSize = other.m_nativeNonceSize;
+    m_nativeTargetBigEndian = other.m_nativeTargetBigEndian;
 
     memcpy(m_rawBlob, other.m_rawBlob, sizeof(m_rawBlob));
     memcpy(m_rawTarget, other.m_rawTarget, sizeof(m_rawTarget));
@@ -325,6 +353,7 @@ void xmrig::Job::move(Job &&other)
     m_minerTxExtraNonceOffset   = other.m_minerTxExtraNonceOffset;
     m_minerTxExtraNonceSize     = other.m_minerTxExtraNonceSize;
     m_minerTxMerkleTreeBranch   = std::move(other.m_minerTxMerkleTreeBranch);
+    m_minerTxMerkleTreePath     = other.m_minerTxMerkleTreePath;
     m_hasViewTag                = other.m_hasViewTag;
 #   else
     memcpy(m_ephPublicKey, other.m_ephPublicKey, sizeof(m_ephPublicKey));
@@ -349,7 +378,7 @@ void xmrig::Job::setSpendSecretKey(const uint8_t *key)
 }
 
 
-void xmrig::Job::setMinerTx(const uint8_t *begin, const uint8_t *end, size_t minerTxEphPubKeyOffset, size_t minerTxPubKeyOffset, size_t minerTxExtraNonceOffset, size_t minerTxExtraNonceSize, const Buffer &minerTxMerkleTreeBranch, bool hasViewTag)
+void xmrig::Job::setMinerTx(const uint8_t *begin, const uint8_t *end, size_t minerTxEphPubKeyOffset, size_t minerTxPubKeyOffset, size_t minerTxExtraNonceOffset, size_t minerTxExtraNonceSize, const Buffer &minerTxMerkleTreeBranch, uint32_t minerTxMerkleTreePath, bool hasViewTag)
 {
     m_minerTxPrefix.assign(begin, end);
     m_minerTxEphPubKeyOffset    = minerTxEphPubKeyOffset;
@@ -357,6 +386,7 @@ void xmrig::Job::setMinerTx(const uint8_t *begin, const uint8_t *end, size_t min
     m_minerTxExtraNonceOffset   = minerTxExtraNonceOffset;
     m_minerTxExtraNonceSize     = minerTxExtraNonceSize;
     m_minerTxMerkleTreeBranch   = minerTxMerkleTreeBranch;
+    m_minerTxMerkleTreePath     = minerTxMerkleTreePath;
     m_hasViewTag                = hasViewTag;
 }
 
@@ -401,7 +431,7 @@ void xmrig::Job::generateHashingBlob(String &blob) const
 {
     uint8_t root_hash[32];
     const uint8_t* p = m_minerTxPrefix.data();
-    BlockTemplate::calculateRootHash(p, p + m_minerTxPrefix.size(), m_minerTxMerkleTreeBranch, root_hash);
+    BlockTemplate::calculateRootHash(p, p + m_minerTxPrefix.size(), m_minerTxMerkleTreeBranch, m_minerTxMerkleTreePath, root_hash);
 
     uint64_t root_hash_offset = nonceOffset() + nonceSize();
 

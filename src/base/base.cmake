@@ -51,6 +51,8 @@ set(HEADERS_BASE
     src/base/net/dns/DnsUvBackend.h
     src/base/net/http/Http.h
     src/base/net/http/HttpListener.h
+# AlgoSwitch is a runtime proxy helper, not a miner backend, and is only exposed through Client wrappers.
+    src/base/net/stratum/AlgoSwitch.h
     src/base/net/stratum/BaseClient.h
     src/base/net/stratum/Client.h
     src/base/net/stratum/Job.h
@@ -67,6 +69,7 @@ set(HEADERS_BASE
     src/base/net/tools/LineReader.h
     src/base/net/tools/MemPool.h
     src/base/net/tools/NetBuffer.h
+    src/base/net/tools/Socks5Handshake.h
     src/base/net/tools/Storage.h
     src/base/tools/Alignment.h
     src/base/tools/Arguments.h
@@ -119,9 +122,14 @@ set(SOURCES_BASE
     src/base/net/dns/DnsRecords.cpp
     src/base/net/dns/DnsUvBackend.cpp
     src/base/net/http/Http.cpp
+# AlgoSwitch is compiled into the proxy so normal stratum clients can refresh algo/algo-perf capabilities with getjob.
+    src/base/net/stratum/AlgoSwitch.cpp
     src/base/net/stratum/BaseClient.cpp
     src/base/net/stratum/Client.cpp
+    src/base/net/stratum/ClientLog.cpp
+    src/base/net/stratum/ClientNative.cpp
     src/base/net/stratum/Job.cpp
+    src/base/net/stratum/JobNative.cpp
     src/base/net/stratum/NetworkState.cpp
     src/base/net/stratum/Pool.cpp
     src/base/net/stratum/Pools.cpp
@@ -132,6 +140,7 @@ set(SOURCES_BASE
     src/base/net/stratum/Url.cpp
     src/base/net/tools/LineReader.cpp
     src/base/net/tools/NetBuffer.cpp
+    src/base/net/tools/Socks5Handshake.cpp
     src/base/tools/Arguments.cpp
     src/base/tools/Chrono.cpp
     src/base/tools/cryptonote/BlockTemplate.cpp

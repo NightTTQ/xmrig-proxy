@@ -137,6 +137,9 @@ public:
         ModeKey              = 'm',
         PoolCoinKey          = 'C',
         ReuseTimeoutKey      = 1106,
+        IpBanHoursKey        = 1118,
+        /* How closely miners' performance profiles must match to share an upstream connection. */
+        AlgoPerfSameThresholdKey = 1196,
         WorkersKey           = 1103,
         WorkersAdvKey        = 1107,
         TlsBindKey           = 1108,

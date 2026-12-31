@@ -22,6 +22,8 @@
 
 
 #include <functional>
+/* Algo switching stores miner algo-perf maps alongside upstream algorithm lists. */
+#include <map>
 #include <vector>
 
 
@@ -65,6 +67,8 @@ public:
         CN_PICO_0       = 0x63120200,   // "cn-pico"          CryptoNight-Pico
         CN_PICO_TLO     = 0x63120274,   // "cn-pico/tlo"      CryptoNight-Pico (TLO)
         CN_UPX2         = 0x63110200,   // "cn/upx2"          Uplexa (UPX2)
+        /* The proxy receives cn/gpu jobs and must pass the exact algorithm id through proxy validation. */
+        CN_GPU          = 0x63150300,   // "cn/gpu"           CryptoNight-GPU (Ryo).
         CN_GR_0         = 0x63130100,   // "cn/dark"          GhostRider
         CN_GR_1         = 0x63130101,   // "cn/dark-lite"     GhostRider
         CN_GR_2         = 0x63150102,   // "cn/fast"          GhostRider
@@ -72,7 +76,10 @@ public:
         CN_GR_4         = 0x63120104,   // "cn/turtle"        GhostRider
         CN_GR_5         = 0x63120105,   // "cn/turtle-lite"   GhostRider
         GHOSTRIDER_RTM  = 0x6c150000,   // "ghostrider"       GhostRider
+        /* Flex uses the Ghostrider algorithm family but normal stratum framing on this pool. */
+        FLEX_KCN        = 0x6c150001,   // "flex"             Flex
         RX_0            = 0x72151200,   // "rx/0"             RandomX (reference configuration).
+        RX_V2           = 0x72151202,   // "rx/2"             RandomX (Monero v2).
         RX_WOW          = 0x72141177,   // "rx/wow"           RandomWOW (Wownero).
         RX_ARQ          = 0x72121061,   // "rx/arq"           RandomARQ (Arqma).
         RX_GRAFT        = 0x72151267,   // "rx/graft"         RandomGRAFT (Graft).
@@ -81,7 +88,17 @@ public:
         AR2_CHUKWA      = 0x61130000,   // "argon2/chukwa"    Argon2id (Chukwa).
         AR2_CHUKWA_V2   = 0x61140000,   // "argon2/chukwav2"  Argon2id (Chukwa v2).
         AR2_WRKZ        = 0x61120000,   // "argon2/wrkz"      Argon2id (WRKZ)
+        /* Native pool algorithms are represented for routing only; the proxy never
+           runs their proof of work. Keep their ids outside the local backend families. */
+        ASTROBWT_V2     = 0x62020000,   // "astrobwt/v2"
+        AUTOLYKOS2      = 0x65000000,   // "autolykos2"
+        ETHASH          = 0x66000000,   // "ethash"
+        ETCHASH         = 0x66000001,   // "etchash"
+        C29             = 0x67000000,   // "c29" / "cuckaroo"
+        PEARLHASH       = 0x70000000,   // "pearlhash"
         KAWPOW_RVN      = 0x6b0f0000,   // "kawpow/rvn"       KawPow (RVN)
+        /* Panthera is the RandomX-family name the pool forwards for Scala jobs. */
+        RX_XLA          = 0x721211ff,   // "panthera"         Panthera (Scala2).
     };
 
     enum Family : uint32_t {
@@ -136,13 +153,21 @@ public:
     static const char *kCN_UPX2;
 #   endif
 
+    /* Make cn/gpu serializable for login capability lists and job validation. */
+#   ifdef XMRIG_ALGO_CN_GPU
+    static const char *kCN_GPU;
+#   endif
+
 #   ifdef XMRIG_ALGO_RANDOMX
     static const char *kRX;
     static const char *kRX_0;
+    static const char* kRX_V2;
     static const char *kRX_WOW;
     static const char *kRX_ARQ;
     static const char *kRX_GRAFT;
     static const char *kRX_SFX;
+    /* Make RandomX variants serializable for algo-perf negotiation. */
+    static const char *kRX_XLA;
     static const char *kRX_YADA;
 #   endif
 
@@ -153,14 +178,22 @@ public:
     static const char *kAR2_WRKZ;
 #   endif
 
-#   ifdef XMRIG_ALGO_KAWPOW
     static const char *kKAWPOW;
     static const char *kKAWPOW_RVN;
-#   endif
+
+    static const char *kASTROBWT_V2;
+    static const char *kAUTOLYKOS2;
+    static const char *kETHASH;
+    static const char *kETCHASH;
+    static const char *kC29;
+    static const char *kPEARLHASH;
 
 #   ifdef XMRIG_ALGO_GHOSTRIDER
     static const char* kGHOSTRIDER;
     static const char* kGHOSTRIDER_RTM;
+    /* Flex shares the Ghostrider family id space and needs its own public name. */
+    static const char* kFLEX;
+    static const char* kFLEX_KCN;
 #   endif
 
     inline Algorithm() = default;
@@ -178,6 +211,11 @@ public:
     inline bool isCN() const                                { return isCN(m_id); }
     inline bool isEqual(const Algorithm &other) const       { return m_id == other.m_id; }
     inline bool isValid() const                             { return m_id != INVALID && family() > UNKNOWN; }
+    static inline constexpr bool isNativeOnly(Id id)
+    {
+        return id == ASTROBWT_V2 || id == AUTOLYKOS2 || id == ETHASH || id == ETCHASH ||
+               id == C29 || id == PEARLHASH || id == KAWPOW_RVN;
+    }
     inline Id base() const                                  { return base(m_id); }
     inline Id id() const                                    { return m_id; }
     inline size_t l2() const                                { return l2(m_id); }
@@ -207,6 +245,9 @@ private:
 
 
 using Algorithms = std::vector<Algorithm>;
+/* Miner grouping needs per-algorithm performance maps keyed by normalized Algorithm ids. */
+using algo_perf = std::pair<Algorithm::Id, float>;
+using algo_perfs = std::map<Algorithm::Id, float>;
 
 
 } /* namespace xmrig */

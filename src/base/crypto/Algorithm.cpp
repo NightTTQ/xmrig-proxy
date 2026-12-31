@@ -74,13 +74,21 @@ const char *Algorithm::kCN_PICO_TLO     = "cn-pico/tlo";
 const char *Algorithm::kCN_UPX2         = "cn/upx2";
 #endif
 
+/* Preserve the pool's cn/gpu name when forwarding jobs to miners. */
+#ifdef XMRIG_ALGO_CN_GPU
+const char *Algorithm::kCN_GPU          = "cn/gpu";
+#endif
+
 #ifdef XMRIG_ALGO_RANDOMX
 const char *Algorithm::kRX              = "rx";
 const char *Algorithm::kRX_0            = "rx/0";
+const char *Algorithm::kRX_V2           = "rx/2";
 const char *Algorithm::kRX_WOW          = "rx/wow";
 const char *Algorithm::kRX_ARQ          = "rx/arq";
 const char *Algorithm::kRX_GRAFT        = "rx/graft";
 const char *Algorithm::kRX_SFX          = "rx/sfx";
+/* Panthera name is needed for algo switching and pool job validation. */
+const char *Algorithm::kRX_XLA          = "panthera";
 const char *Algorithm::kRX_YADA         = "rx/yada";
 #endif
 
@@ -91,14 +99,22 @@ const char *Algorithm::kAR2_CHUKWA_V2   = "argon2/chukwav2";
 const char *Algorithm::kAR2_WRKZ        = "argon2/ninja";
 #endif
 
-#ifdef XMRIG_ALGO_KAWPOW
 const char *Algorithm::kKAWPOW          = "kawpow";
 const char *Algorithm::kKAWPOW_RVN      = "kawpow";
-#endif
+
+const char *Algorithm::kASTROBWT_V2     = "astrobwt/v2";
+const char *Algorithm::kAUTOLYKOS2      = "autolykos2";
+const char *Algorithm::kETHASH          = "ethash";
+const char *Algorithm::kETCHASH         = "etchash";
+const char *Algorithm::kC29             = "c29";
+const char *Algorithm::kPEARLHASH       = "pearlhash";
 
 #ifdef XMRIG_ALGO_GHOSTRIDER
 const char* Algorithm::kGHOSTRIDER      = "ghostrider";
 const char* Algorithm::kGHOSTRIDER_RTM  = "ghostrider";
+/* Flex is a Ghostrider-family pool algorithm but uses normal stratum in this proxy. */
+const char* Algorithm::kFLEX            = "flex";
+const char* Algorithm::kFLEX_KCN        = "flex";
 #endif
 
 
@@ -141,12 +157,20 @@ static const std::map<uint32_t, const char *> kAlgorithmNames = {
     ALGO_NAME(CN_UPX2),
 #   endif
 
+#   ifdef XMRIG_ALGO_CN_GPU
+    /* Include cn/gpu in the canonical algorithm table so advertised jobs do not become invalid. */
+    ALGO_NAME(CN_GPU),
+#   endif
+
 #   ifdef XMRIG_ALGO_RANDOMX
     ALGO_NAME(RX_0),
+    ALGO_NAME(RX_V2),
     ALGO_NAME(RX_WOW),
     ALGO_NAME(RX_ARQ),
     ALGO_NAME(RX_GRAFT),
     ALGO_NAME(RX_SFX),
+    /* Include Panthera in the canonical algorithm table for jobs. */
+    ALGO_NAME(RX_XLA),
     ALGO_NAME(RX_YADA),
 #   endif
 
@@ -156,12 +180,19 @@ static const std::map<uint32_t, const char *> kAlgorithmNames = {
     ALGO_NAME(AR2_WRKZ),
 #   endif
 
-#   ifdef XMRIG_ALGO_KAWPOW
     ALGO_NAME(KAWPOW_RVN),
-#   endif
+
+    ALGO_NAME(ASTROBWT_V2),
+    ALGO_NAME(AUTOLYKOS2),
+    ALGO_NAME(ETHASH),
+    ALGO_NAME(ETCHASH),
+    ALGO_NAME(C29),
+    ALGO_NAME(PEARLHASH),
 
 #   ifdef XMRIG_ALGO_GHOSTRIDER
     ALGO_NAME(GHOSTRIDER_RTM),
+    /* Include Flex in the canonical Ghostrider-family algorithm table. */
+    ALGO_NAME(FLEX_KCN),
 #   endif
 };
 
@@ -247,12 +278,20 @@ static const std::map<const char *, Algorithm::Id, aliasCompare> kAlgorithmAlias
                                     ALGO_ALIAS(CN_UPX2,         "cryptonight-upx/2"),
 #   endif
 
+#   ifdef XMRIG_ALGO_CN_GPU
+    /* Accept common cn/gpu spellings used by miners and jobs. */
+    ALGO_ALIAS_AUTO(CN_GPU),        ALGO_ALIAS(CN_GPU,          "cryptonight/gpu"),
+                                    ALGO_ALIAS(CN_GPU,          "cryptonight_gpu"),
+#   endif
+
 #   ifdef XMRIG_ALGO_RANDOMX
     ALGO_ALIAS_AUTO(RX_0),          ALGO_ALIAS(RX_0,            "randomx/0"),
                                     ALGO_ALIAS(RX_0,            "randomx/test"),
                                     ALGO_ALIAS(RX_0,            "rx/test"),
                                     ALGO_ALIAS(RX_0,            "randomx"),
                                     ALGO_ALIAS(RX_0,            "rx"),
+    ALGO_ALIAS_AUTO(RX_V2),         ALGO_ALIAS(RX_V2,           "randomx/v2"),
+                                    ALGO_ALIAS(RX_V2,           "rx/v2"),
     ALGO_ALIAS_AUTO(RX_WOW),        ALGO_ALIAS(RX_WOW,          "randomx/wow"),
                                     ALGO_ALIAS(RX_WOW,          "randomwow"),
     ALGO_ALIAS_AUTO(RX_ARQ),        ALGO_ALIAS(RX_ARQ,          "randomx/arq"),
@@ -261,6 +300,8 @@ static const std::map<const char *, Algorithm::Id, aliasCompare> kAlgorithmAlias
                                     ALGO_ALIAS(RX_GRAFT,        "randomgraft"),
     ALGO_ALIAS_AUTO(RX_SFX),        ALGO_ALIAS(RX_SFX,          "randomx/sfx"),
                                     ALGO_ALIAS(RX_SFX,          "randomsfx"),
+    /* Accept Panthera aliases from miner algo-perf and upstream jobs. */
+    ALGO_ALIAS_AUTO(RX_XLA),        ALGO_ALIAS(RX_XLA,          "Panthera"),
     ALGO_ALIAS_AUTO(RX_YADA),       ALGO_ALIAS(RX_YADA,         "randomx/yada"),
                                     ALGO_ALIAS(RX_YADA,         "randomyada"),
 #   endif
@@ -271,13 +312,25 @@ static const std::map<const char *, Algorithm::Id, aliasCompare> kAlgorithmAlias
     ALGO_ALIAS_AUTO(AR2_WRKZ),      ALGO_ALIAS(AR2_WRKZ,        "argon2/wrkz"),
 #   endif
 
-#   ifdef XMRIG_ALGO_KAWPOW
     ALGO_ALIAS_AUTO(KAWPOW_RVN),    ALGO_ALIAS(KAWPOW_RVN,      "kawpow/rvn"),
-#   endif
+                                    ALGO_ALIAS(KAWPOW_RVN,      "kawpow1"),
+                                    ALGO_ALIAS(KAWPOW_RVN,      "kawpow4"),
+
+    ALGO_ALIAS_AUTO(ASTROBWT_V2),
+    ALGO_ALIAS_AUTO(AUTOLYKOS2),
+    ALGO_ALIAS_AUTO(ETHASH),
+    ALGO_ALIAS_AUTO(ETCHASH),
+    ALGO_ALIAS_AUTO(C29),           ALGO_ALIAS(C29,              "cuckaroo"),
+                                    ALGO_ALIAS(C29,              "cuckaroo29"),
+                                    ALGO_ALIAS(C29,              "cuckarood29"),
+    ALGO_ALIAS_AUTO(PEARLHASH),
 
 #   ifdef XMRIG_ALGO_GHOSTRIDER
     ALGO_ALIAS_AUTO(GHOSTRIDER_RTM), ALGO_ALIAS(GHOSTRIDER_RTM, "ghostrider/rtm"),
                                      ALGO_ALIAS(GHOSTRIDER_RTM, "gr"),
+    /* Accept Flex names while preserving the Ghostrider-family id for routing. */
+    ALGO_ALIAS_AUTO(FLEX_KCN),       ALGO_ALIAS(FLEX_KCN,       "flex/kcn"),
+                                     ALGO_ALIAS(FLEX_KCN,       "flex"),
 #   endif
 };
 
@@ -350,10 +403,14 @@ std::vector<xmrig::Algorithm> xmrig::Algorithm::all(const std::function<bool(con
         CN_HEAVY_0, CN_HEAVY_TUBE, CN_HEAVY_XHV,
         CN_PICO_0, CN_PICO_TLO,
         CN_UPX2,
-        RX_0, RX_WOW, RX_ARQ, RX_GRAFT, RX_SFX, RX_YADA,
+        /* Keep pool-specific algorithms in the advertised order while preserving upstream rx/2 support. */
+        CN_GPU,
+        RX_0, RX_V2, RX_WOW, RX_ARQ, RX_GRAFT, RX_SFX, RX_YADA, RX_XLA,
         AR2_CHUKWA, AR2_CHUKWA_V2, AR2_WRKZ,
+        ASTROBWT_V2, AUTOLYKOS2, ETHASH, ETCHASH, C29, PEARLHASH,
         KAWPOW_RVN,
-        GHOSTRIDER_RTM
+        /* Flex must be included in full algorithm iteration for config/help serialization paths. */
+        GHOSTRIDER_RTM, FLEX_KCN
     };
 
     Algorithms out;
