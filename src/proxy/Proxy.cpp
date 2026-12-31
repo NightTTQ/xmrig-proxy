@@ -72,6 +72,7 @@ xmrig::Proxy::Proxy(Controller *controller) :
     m_customDiff(controller)
 {
     m_miners = new Miners();
+    m_miners->setIpBanHours(controller->config()->ipBanHours());
     m_login  = new Login(controller);
 
     Splitter *splitter = nullptr;
@@ -121,12 +122,15 @@ xmrig::Proxy::Proxy(Controller *controller) :
     Events::subscribe(IEvent::LoginType, m_accessLog);
     Events::subscribe(IEvent::LoginType, m_workers);
 
+    Events::subscribe(IEvent::SubscribeType, splitter);
+
     Events::subscribe(IEvent::SubmitType, m_donate);
     Events::subscribe(IEvent::SubmitType, splitter);
     Events::subscribe(IEvent::SubmitType, m_stats);
     Events::subscribe(IEvent::SubmitType, m_workers);
 
     Events::subscribe(IEvent::AcceptType, m_stats);
+    Events::subscribe(IEvent::AcceptType, m_miners);
     Events::subscribe(IEvent::AcceptType, m_shareLog);
     Events::subscribe(IEvent::AcceptType, m_workers);
 
@@ -240,6 +244,7 @@ void xmrig::Proxy::printState()
 
 void xmrig::Proxy::onConfigChanged(xmrig::Config *config, xmrig::Config *)
 {
+    m_miners->setIpBanHours(config->ipBanHours());
     m_debug->setEnabled(config->isDebug());
 }
 

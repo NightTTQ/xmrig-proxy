@@ -63,10 +63,25 @@ bool xmrig::Config::read(const IJsonReader &reader, const char *fileName)
         return false;
     }
 
+    const auto &ipBanHours = reader.getValue("ip-ban-hours");
+    if (!ipBanHours.IsNull()) {
+        if (!ipBanHours.IsUint()) {
+            LOG_ERR("ip-ban-hours must be an integer between 0 and 4294967295");
+            return false;
+        }
+
+        m_ipBanHours = ipBanHours.GetUint();
+    }
+
     m_customDiffStats = reader.getBool("custom-diff-stats", m_customDiffStats);
     m_debug        = reader.getBool("debug", m_debug);
     m_algoExt      = reader.getBool("algo-ext", m_algoExt);
     m_reuseTimeout = reader.getInt("reuse-timeout", m_reuseTimeout);
+    /* Read grouping tolerance used for algo-perf upstream sharing. */
+    const int algoPerfSameThreshold = reader.getInt("algo-perf-same-threshold", m_algoPerfSameThreshold);
+    if (algoPerfSameThreshold >= 0) {
+        m_algoPerfSameThreshold = algoPerfSameThreshold;
+    }
     m_accessLog    = reader.getString("access-log-file");
     m_password     = reader.getString("access-password");
 
@@ -127,6 +142,7 @@ void xmrig::Config::getJSON(rapidjson::Document &doc) const
     }
 
     doc.AddMember("bind",                           bind, allocator);
+    doc.AddMember("ip-ban-hours",                   ipBanHours(), allocator);
     doc.AddMember(StringRef(kColors),               Log::isColors(), allocator);
     doc.AddMember("custom-diff",                    diff(), allocator);
     doc.AddMember("custom-diff-stats",              m_customDiffStats, allocator);
@@ -137,6 +153,8 @@ void xmrig::Config::getJSON(rapidjson::Document &doc) const
     doc.AddMember(StringRef(Pools::kRetries),       m_pools.retries(), allocator);
     doc.AddMember(StringRef(Pools::kRetryPause),    m_pools.retryPause(), allocator);
     doc.AddMember("reuse-timeout",                  reuseTimeout(), allocator);
+    /* Persist grouping tolerance so generated configs preserve runtime behavior. */
+    doc.AddMember("algo-perf-same-threshold",       algoPerfSameThreshold(), allocator);
 
 #   ifdef XMRIG_FEATURE_TLS
     doc.AddMember(StringRef(kTls),                  m_tls.toJSON(doc), allocator);

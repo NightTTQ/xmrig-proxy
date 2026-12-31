@@ -40,6 +40,8 @@ namespace xmrig {
 
 
 class Controller;
+/* NonceMapper only exposes concrete Client algo-switch hooks after verifying the upstream type in the .cpp. */
+class Client;
 class DonateStrategy;
 class IStrategy;
 class JobResult;
@@ -71,6 +73,10 @@ public:
 
     bool add(Miner *miner);
     bool isActive() const;
+    void refresh(Miner *miner);
+    /* Delegate grouping decisions through normal Client wrappers without changing IClient. */
+    bool tryMiner(const Miner *miner, int upstreamCount) const;
+    void setAlgoPerfSameThreshold(uint64_t percent);
     void gc();
     void reload(const Pools &pools);
     void remove(const Miner *miner);
@@ -94,10 +100,16 @@ protected:
     void onVerifyAlgorithm(IStrategy *strategy, const IClient *client, const Algorithm &algorithm, bool *ok) override;
 
 private:
+    /* Return non-null only for an exact normal Client, excluding Eth/Auto/daemon wrappers from getjob hooks. */
+    Client *client() const;
+    Client *donateClient() const;
     SubmitCtx submitCtx(int64_t seq);
     void connect();
     void setJob(const char *host, int port, const Job &job);
     void suspend();
+
+    bool hasNativeC29(const Miner *miner) const;
+    bool hasNativePearl(const Miner *miner) const;
 
     Controller *m_controller;
     DonateStrategy *m_donate    = nullptr;
@@ -106,6 +118,8 @@ private:
     IStrategy *m_strategy;
     NonceStorage *m_storage;
     size_t m_id;
+    bool m_nativeC29 = false;
+    bool m_nativePearl = false;
     std::map<int64_t, SubmitCtx> m_results;
 };
 

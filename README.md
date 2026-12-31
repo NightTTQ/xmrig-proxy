@@ -1,29 +1,56 @@
-# XMRig Proxy
-[![Github All Releases](https://img.shields.io/github/downloads/xmrig/xmrig-proxy/total.svg)](https://github.com/NightTTQ/xmrig-proxy/releases)
-[![GitHub release](https://img.shields.io/github/release/xmrig/xmrig-proxy/all.svg)](https://github.com/NightTTQ/xmrig-proxy/releases)
-[![GitHub Release Date](https://img.shields.io/github/release-date-pre/xmrig/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/releases)
-[![GitHub license](https://img.shields.io/github/license/xmrig/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/blob/master/LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/xmrig/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/xmrig/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/network)
+# XMRig Proxy Ponder
+[![GitHub downloads](https://img.shields.io/github/downloads/NightTTQ/xmrig-proxy/total.svg)](https://github.com/NightTTQ/xmrig-proxy/releases)
+[![GitHub release](https://img.shields.io/github/v/release/NightTTQ/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/releases)
+[![GitHub release date](https://img.shields.io/github/release-date/NightTTQ/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/releases)
+[![GitHub license](https://img.shields.io/github/license/NightTTQ/xmrig-proxy.svg)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/NightTTQ/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/stargazers)
+[![GitHub forks](https://img.shields.io/github/forks/NightTTQ/xmrig-proxy.svg)](https://github.com/NightTTQ/xmrig-proxy/forks)
 
-This is an extremely high-performance proxy for the CryptoNote stratum protocol (including Monero and others).
-It can efficiently manage over 100K connections on an inexpensive, low-memory virtual machine (with just 1024 MB of RAM).
-The proxy significantly reduces the number of connections to the pool, decreasing 100,000 workers down to just 391 on the pool side.
-The codebase is shared with the [XMRig](https://github.com/NightTTQ/xmrig) miner.
+Ponder is based on [XMRig Proxy](https://github.com/xmrig/xmrig-proxy). It groups compatible Stratum clients such as [XMRig Ponder](https://github.com/NightTTQ/xmrig-Ponder) so that multiple miners can share a pool connection.
 
 ## Compatibility
 Compatible with any pool and any miner that supports NiceHash.
 
-## Why?
-This proxy is designed to handle donation traffic from XMRig. No other solution works well with high connection and disconnection rates.
+See [Native Stratum](doc/NATIVE_STRATUM.md) for algorithm switching and optional miner capabilities.
+By default, a pool rejection of `Low difficulty share` bans the source IP for 24 hours. Behind NAT this affects all miners sharing that address. See [IP bans](doc/IP_BANS.md) before upgrading.
 
 ## Download
-* Binary releases: https://github.com/NightTTQ/xmrig-proxy/releases
-* Git tree: https://github.com/NightTTQ/xmrig-proxy.git
-  * Clone with `git clone https://github.com/NightTTQ/xmrig-proxy.git` :hammer: [Build instructions](https://xmrig.com/docs/proxy).
-  
+[Download a release](https://github.com/NightTTQ/xmrig-proxy/releases) or clone `https://github.com/NightTTQ/xmrig-proxy.git` and follow the [build instructions](https://xmrig.com/docs/proxy).
+
+| Package suffix | Platform |
+| --- | --- |
+| `win64.zip` | Windows x64 |
+| `lin64.tar.gz` | Linux x64, Ubuntu 24.04 build |
+| `lin-arm64.tar.gz` | Linux ARM64, Ubuntu 24.04 build |
+| `lin64-compat.tar.gz` | Linux x64, older glibc systems |
+| `mac64.tar.gz` | macOS Apple Silicon |
+| `mac64-intel.tar.gz` | macOS Intel |
+
+The standard Linux packages use system OpenSSL 3. The x64 compatibility package links OpenSSL and libuv statically. CI starts it on glibc 2.12 and checks the bundled configuration there.
+
+CI limits the highest glibc symbol version imported by each executable to `GLIBC_2.38` for standard builds and `GLIBC_2.10` for the x64 compatibility build. These limits cover the executable only. The host's shared libraries may have additional requirements.
+
 ## Usage
-:boom: If you are using Linux and need to manage over **1000 connections**, you must [increase the limits on open files](https://github.com/NightTTQ/xmrig-proxy/wiki/Ubuntu-setup).
+Replace `YOUR_XMR_WALLET` in `config.json` before starting the proxy. The bundled configuration connects to `mine.c3pool.com:13333` and listens on port `3333` on all IPv4 and IPv6 interfaces. Restrict the listening addresses or firewall rules to your miners.
+
+:boom: If you are using Linux and need to manage over **1000 connections**, you must [increase the limits on open files](https://github.com/xmrig/xmrig-proxy/wiki/Ubuntu-setup).
+
+### Offline tests
+The offline integration suites build `xmrig-proxy` if needed and use local simulated pools and miners to test capability negotiation, job refreshes, miner grouping, share forwarding and configuration handling.
+
+```
+node run_tests.js
+```
+
+Useful options:
+
+```
+node run_tests.js --binary build/xmrig-proxy --skip-build
+node run_tests.js --build-dir build-ci --cmake-generator Ninja
+node run_tests.js --build-dir build-notls --cmake-arg -DWITH_TLS=OFF
+```
+
+The tests require Node.js, CMake, a C/C++ toolchain, libuv, and OpenSSL unless TLS is disabled.
   
 ### Options
 ```
@@ -50,17 +77,20 @@ Network:
   -r, --retries=N               number of times to retry before switch to backup server (default: 5)
   -R, --retry-pause=N           time to pause between retries (default: 5)
       --user-agent              set custom user-agent string for pool
-      --donate-level=N          donate level, default 0%%
+      --donate-level=N          donate level, default 0%
 
 Options:
   -b, --bind=ADDR               bind to specified address, example "0.0.0.0:3333"
-  -m, --mode=MODE               proxy mode, nicehash (default) or simple
+  -m, --mode=MODE               proxy mode: nicehash (default), simple or extra_nonce
       --custom-diff=N           override pool diff
       --custom-diff-stats       calculate stats using custom diff shares instead of pool shares
+      --ip-ban-hours=N          pool-triggered source IP ban duration (default 24, 0 disables)
       --reuse-timeout=N         timeout in seconds for reuse pool connections in simple mode
       --no-workers              disable per worker statistics
       --access-password=P       set password to restrict connections to the proxy
       --no-algo-ext             disable "algo" protocol extension
+      --algo-perf-same-threshold=N
+                                  algo-perf percentage tolerance for grouping miners on one upstream
 
 API:
       --api-worker-id=ID        custom worker-id for API
@@ -96,7 +126,7 @@ Misc:
 
 ## Donations
 
-The default donation fee is 2%, which can be reduced to 1% or completely disabled using the `donate-level` option. This fee applies only when you utilize more than 256 miners.
+The proxy defaults to `donate-level: 0`. The proxy can still forward donation traffic initiated by connected miners.
 
 * XMR: `48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD`
 

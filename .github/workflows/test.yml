@@ -1,32 +1,136 @@
-on: push
+name: Test proxy builds
 
-name: Test builds
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      package:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proxy-tests-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  build_win:
-    name: Windows build
-    runs-on: windows-2019
+  build:
+    name: Build and test ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: lin64, runner: ubuntu-24.04, arch: x86_64 }
+          - { target: lin-arm64, runner: ubuntu-24.04-arm, arch: aarch64 }
+          - { target: lin64-compat, runner: ubuntu-24.04, arch: x86_64 }
+          - { target: mac64, runner: macos-15, arch: arm64, deps: macos/arm64 }
+          - { target: mac64-intel, runner: macos-15-intel, arch: x86_64, deps: macos/x64 }
+          - { target: win64, runner: windows-2025-vs2026, deps: gcc/x64 }
+    env:
+      TARGET: ${{ matrix.target }}
+      BUILD_PARALLEL: 4
     steps:
-      - name: Checkout code
-        uses: actions/checkout@master
-      - name: Checkout deps
-        run: git clone https://github.com/xmrig/xmrig-deps.git
-      - name: Build project on Windows
-        run: |
-          cmake . -G "Visual Studio 16 2019" -DXMRIG_DEPS=xmrig-deps\msvc2019\x64
-          cd "C:\Program Files (x86)\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin"
-          .\MSBuild.exe /p:Configuration=Release $Env:GITHUB_WORKSPACE\xmrig-proxy.sln
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-  build_lin:
-    name: Ubuntu build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Prepare Ubuntu tools
+      - uses: actions/setup-node@v6
+        if: runner.os != 'Windows'
+        with:
+          node-version: 24
+
+      - name: Verify runner architecture
+        if: runner.os != 'Windows'
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
+
+      - name: Fetch XMRig dependencies
+        if: matrix.deps != ''
+        uses: actions/checkout@v6
+        with:
+          repository: xmrig/xmrig-deps
+          ref: 17c82cb8c06074497f371ec2045364783f2053ba
+          path: xmrig-deps
+          sparse-checkout: ${{ matrix.deps }}
+          persist-credentials: false
+
+      - name: Build and test Ubuntu
+        if: runner.os == 'Linux' && matrix.target != 'lin64-compat'
         run: |
-          sudo apt-get install -y git build-essential cmake libuv1-dev libssl-dev
-      - name: Checkout code
-        uses: actions/checkout@master
-      - name: Build project on Ubuntu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake libssl-dev libuv1-dev
+          node run_tests.js
+
+      - name: Build and test Linux x64 compatibility binary
+        if: matrix.target == 'lin64-compat'
         run: |
-          cmake .
-          make -j$(nproc)
+          bash scripts/build-compat.sh
+          node run_tests.js --skip-build --binary build/xmrig-proxy
+
+      - name: Check imported glibc versions
+        if: runner.os == 'Linux'
+        run: bash scripts/check-glibc.sh build/xmrig-proxy "$TARGET"
+
+      - name: Build and test macOS
+        if: runner.os == 'macOS'
+        run: |
+          XMRIG_DEPS="$PWD/xmrig-deps/${{ matrix.deps }}" node run_tests.js \
+            --cmake-arg=-DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+            --cmake-arg=-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Set up MSYS2 UCRT64
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            base-devel
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nodejs
+
+      - name: Build and test Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          XMRIG_DEPS="$(cygpath -m "$PWD/xmrig-deps/gcc/x64")" BUILD_PARALLEL=2 \
+            node run_tests.js --cmake-generator Ninja
+
+      - name: Check binary version against release tag
+        if: inputs.package
+        shell: bash
+        run: |
+          binary=build/xmrig-proxy
+          if [[ $TARGET == win64 ]]; then binary+=.exe; fi
+          version=$("$binary" --version | tr -d '\r')
+          echo "$version"
+          test "${version%%$'\n'*}" = "xmrig-proxy ${GITHUB_REF_NAME#v}"
+
+      - name: Package tested Unix binary
+        if: inputs.package && runner.os != 'Windows'
+        run: |
+          mkdir dist
+          cp src/config.json build/
+          COPYFILE_DISABLE=1 tar --no-xattrs -czf "dist/xmrig-proxy-$GITHUB_REF_NAME-$TARGET.tar.gz" -C build xmrig-proxy config.json
+
+      - name: Package tested Windows binary
+        if: inputs.package && runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory -Path dist
+          Compress-Archive -Path build/xmrig-proxy.exe, src/config.json -DestinationPath "dist/xmrig-proxy-$env:GITHUB_REF_NAME-win64.zip"
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.package
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7

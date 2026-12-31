@@ -5,8 +5,8 @@
  * Copyright 2014-2016 Wolf9466    <https://github.com/OhGodAPet>
  * Copyright 2016      Jay D Dee   <jayddee246@gmail.com>
  * Copyright 2017-2018 XMR-Stak    <https://github.com/fireice-uk>, <https://github.com/psychocrypt>
- * Copyright 2018-2020 SChernykh   <https://github.com/SChernykh>
- * Copyright 2016-2020 XMRig       <https://github.com/xmrig>, <support@xmrig.com>
+ * Copyright 2018-2025 SChernykh   <https://github.com/SChernykh>
+ * Copyright 2016-2025 XMRig       <https://github.com/xmrig>, <support@xmrig.com>
  *
  *   This program is free software: you can redistribute it and/or modify
  *   it under the terms of the GNU General Public License as published by
@@ -23,17 +23,19 @@
  */
 
 #include "proxy/splitters/nicehash/NonceSplitter.h"
+#include "3rdparty/rapidjson/document.h"
 #include "base/io/log/Log.h"
+#include "base/tools/Chrono.h"
 #include "core/config/Config.h"
 #include "core/Controller.h"
 #include "proxy/Counters.h"
 #include "proxy/events/CloseEvent.h"
 #include "proxy/events/LoginEvent.h"
+#include "proxy/events/SubscribeEvent.h"
 #include "proxy/events/SubmitEvent.h"
 #include "proxy/Miner.h"
 #include "proxy/splitters/nicehash/NonceMapper.h"
 #include "Summary.h"
-
 
 #include <cinttypes>
 
@@ -77,10 +79,18 @@ xmrig::Upstreams xmrig::NonceSplitter::upstreams() const
 
 void xmrig::NonceSplitter::connect()
 {
-    auto upstream = new NonceMapper(m_upstreams.size(), m_controller);
+    createMapper()->start();
+}
+
+
+xmrig::NonceMapper *xmrig::NonceSplitter::createMapper()
+{
+    auto *upstream = new NonceMapper(m_upstreams.size(), m_controller);
+    /* Apply configured algo-perf grouping tolerance to new upstream groups. */
+    upstream->setAlgoPerfSameThreshold(m_controller->config()->algoPerfSameThreshold());
     m_upstreams.push_back(upstream);
 
-    upstream->start();
+    return upstream;
 }
 
 
@@ -113,7 +123,7 @@ void xmrig::NonceSplitter::printConnections()
 
 void xmrig::NonceSplitter::tick(uint64_t ticks)
 {
-    const uint64_t now = uv_now(uv_default_loop());
+    const uint64_t now = Chrono::steadyMSecs();
 
     for (NonceMapper *mapper : m_upstreams) {
         mapper->tick(ticks, now);
@@ -138,6 +148,8 @@ void xmrig::NonceSplitter::onConfigChanged(Config *config, Config *previousConfi
 
         for (NonceMapper *mapper : m_upstreams) {
             mapper->reload(config->pools());
+            /* Keep pending replacement clients on the updated grouping tolerance. */
+            mapper->setAlgoPerfSameThreshold(config->algoPerfSameThreshold());
         }
     }
 }
@@ -155,6 +167,10 @@ void xmrig::NonceSplitter::onEvent(IEvent *event)
         login(static_cast<LoginEvent*>(event));
         break;
 
+    case IEvent::SubscribeType:
+        subscribe(static_cast<SubscribeEvent*>(event));
+        break;
+
     case IEvent::SubmitType:
         submit(static_cast<SubmitEvent*>(event));
         break;
@@ -165,28 +181,86 @@ void xmrig::NonceSplitter::onEvent(IEvent *event)
 }
 
 
+bool xmrig::NonceSplitter::assign(Miner *miner)
+{
+    if (!miner) {
+        return false;
+    }
+
+    // try reuse active upstreams.
+    for (NonceMapper *mapper : m_upstreams) {
+        /* Reuse an upstream only when the miner's normalized algo/algo-perf set fits that group. */
+        if (!mapper->isSuspended() && mapper->tryMiner(miner, m_upstreams.size()) && mapper->add(miner)) {
+            return true;
+        }
+    }
+
+    // try reuse suspended upstreams.
+    for (NonceMapper *mapper : m_upstreams) {
+        /* Suspended upstreams are also checked for algo/perf compatibility before reuse. */
+        if (mapper->isSuspended() && mapper->tryMiner(miner, m_upstreams.size()) && mapper->add(miner)) {
+            return true;
+        }
+    }
+
+    NonceMapper *mapper = createMapper();
+    if (!mapper->add(miner)) {
+        m_upstreams.pop_back();
+        delete mapper;
+        return false;
+    }
+
+    mapper->start();
+    return true;
+}
+
+
 void xmrig::NonceSplitter::login(LoginEvent *event)
 {
     if (event->miner()->routeId() != -1) {
         return;
     }
 
-    // try reuse active upstreams.
-    for (NonceMapper *mapper : m_upstreams) {
-        if (!mapper->isSuspended() && mapper->add(event->miner())) {
-            return;
-        }
+    // Plain C29 clients use JSON login without capability extensions. Only an
+    // explicit C29 endpoint can infer that dialect; advertised capabilities win.
+    const auto &pools = m_controller->config()->pools().data();
+    if (!event->params.HasMember("algo") && !event->params.HasMember("algo-perf") &&
+        !pools.empty() && pools.front().algorithm() == Algorithm::C29) {
+        event->miner()->setExtension(Miner::EXT_NATIVE, true);
+        event->miner()->setExtension(Miner::EXT_BOOL_SUBMIT, true);
+        event->miner()->setNativeAlgorithm(pools.front().algorithm());
     }
 
-    // try reuse suspended upstreams.
-    for (NonceMapper *mapper : m_upstreams) {
-        if (mapper->isSuspended() && mapper->add(event->miner())) {
-            return;
+    if (event->miner()->mapperId() >= 0) {
+        const size_t id = static_cast<size_t>(event->miner()->mapperId());
+        if (id < m_upstreams.size()) {
+            m_upstreams[id]->refresh(event->miner());
         }
+
+        return;
     }
 
-    connect();
-    login(event);
+    assign(event->miner());
+}
+
+
+void xmrig::NonceSplitter::subscribe(SubscribeEvent *event)
+{
+    Miner *miner = event ? event->miner() : nullptr;
+    if (!miner || miner->mapperId() >= 0) {
+        return;
+    }
+
+    const auto &pools = m_controller->config()->pools().data();
+    if (pools.empty() || !pools.front().algorithm().isValid()) {
+        event->reject();
+        return;
+    }
+
+    miner->setNativeAlgorithm(pools.front().algorithm());
+    if (!assign(miner)) {
+        event->reject();
+    }
 }
 
 
@@ -196,7 +270,12 @@ void xmrig::NonceSplitter::remove(Miner *miner)
         return;
     }
 
-    m_upstreams[miner->mapperId()]->remove(miner);
+    const size_t id = static_cast<size_t>(miner->mapperId());
+    if (id >= m_upstreams.size()) {
+        return;
+    }
+
+    m_upstreams[id]->remove(miner);
 }
 
 
@@ -206,5 +285,10 @@ void xmrig::NonceSplitter::submit(SubmitEvent *event)
         return;
     }
 
-    m_upstreams[event->miner()->mapperId()]->submit(event);
+    const size_t id = static_cast<size_t>(event->miner()->mapperId());
+    if (id >= m_upstreams.size()) {
+        return event->setError(Error::BadGateway);
+    }
+
+    m_upstreams[id]->submit(event);
 }

@@ -27,6 +27,7 @@
 
 
 #include "net/JobResult.h"
+#include "proxy/Miner.h"
 #include "proxy/Error.h"
 #include "proxy/events/MinerEvent.h"
 
@@ -37,9 +38,14 @@ namespace xmrig {
 class SubmitEvent : public MinerEvent
 {
 public:
-    static inline SubmitEvent *create(Miner *miner, int64_t id, const char *jobId, const char *nonce, const char *result, const Algorithm &algorithm, const char* sig, const char* sig_data, uint8_t view_tag, int64_t extra_nonce)
+    // Dispatch destroys placement events. Copy the final status before that
+    // destruction instead of reading the event after start() returns.
+    ~SubmitEvent() override { if (m_errorOut) *m_errorOut = m_error; }
+    bool start(Error::Code *out = nullptr) { m_errorOut = out; return Event::start(); }
+
+    static inline SubmitEvent *create(Miner *miner, int64_t id, const char *jobId, const char *nonce, const char *result, const Algorithm &algorithm, const char* sig, const char* sig_data, const char* commitment, uint8_t view_tag, int64_t extra_nonce)
     {
-        return new (m_buf) SubmitEvent(miner, id, jobId, nonce, result, algorithm, sig, sig_data, view_tag, extra_nonce);
+        return new (m_buf) SubmitEvent(miner, id, jobId, nonce, result, algorithm, sig, sig_data, commitment, view_tag, extra_nonce);
     }
 
 
@@ -54,14 +60,17 @@ public:
 
 
 protected:
-    inline SubmitEvent(Miner *miner, int64_t id, const char *jobId, const char *nonce, const char *result, const Algorithm &algorithm, const char* sig, const char* sig_data, uint8_t view_tag, int64_t extra_nonce)
+    inline SubmitEvent(Miner *miner, int64_t id, const char *jobId, const char *nonce, const char *result, const Algorithm &algorithm, const char* sig, const char* sig_data, const char* commitment, uint8_t view_tag, int64_t extra_nonce)
         : MinerEvent(SubmitType, miner),
-          request(id, jobId, nonce, result, algorithm, sig, sig_data, view_tag, extra_nonce),
+          request(id, jobId, nonce, result, algorithm, sig, sig_data, commitment, view_tag, extra_nonce),
           m_error(Error::NoError)
-    {}
+    {
+        request.minerIp = miner ? miner->ip() : nullptr;
+    }
 
 private:
     Error::Code m_error;
+    Error::Code *m_errorOut = nullptr;
 };
 
 

@@ -72,14 +72,15 @@ static inline const std::string &usage()
     u += "  -r, --retries=N               number of times to retry before switch to backup server (default: 5)\n";
     u += "  -R, --retry-pause=N           time to pause between retries (default: 5)\n";
     u += "      --user-agent              set custom user-agent string for pool\n";
-    u += "      --donate-level=N          donate level, default 0%%\n";
+    u += "      --donate-level=N          donate level, default 0%\n";
 
     u += "\nOptions:\n";
     u += "  -b, --bind=ADDR               bind to specified address, example \"0.0.0.0:3333\"\n";
-    u += "  -m, --mode=MODE               proxy mode, nicehash (default) or simple\n";
+    u += "  -m, --mode=MODE               proxy mode: nicehash (default), simple or extra_nonce\n";
     u += "      --custom-diff=N           override pool diff\n";
     u += "      --custom-diff-stats       calculate stats using custom diff shares instead of pool shares\n";
     u += "      --reuse-timeout=N         timeout in seconds for reuse pool connections in simple mode\n";
+    u += "      --ip-ban-hours=N          IP ban hours after pool low difficulty rejection (default: 24, 0 disables)\n";
     u += "      --no-workers              disable per worker statistics\n";
     u += "      --access-password=P       set password to restrict connections to the proxy\n";
     u += "      --no-algo-ext             disable \"algo\" protocol extension\n";
@@ -120,6 +121,9 @@ static inline const std::string &usage()
     u += "  -c, --config=FILE             load a JSON-format configuration file\n";
     u += "  -B, --background              run the proxy in the background\n";
     u += "  -V, --version                 output version information and exit\n";
+    /* Document runtime grouping tolerance for operators tuning algo-perf upstream sharing. */
+    u += "      --algo-perf-same-threshold=N\n";
+    u += "                                  algo-perf percentage tolerance for grouping miners on one upstream\n";
     u += "  -h, --help                    display this help and exit\n";
     u += "      --dry-run                 test configuration and exit\n";
 

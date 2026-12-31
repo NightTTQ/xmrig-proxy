@@ -32,6 +32,7 @@
 
 
 #include "interfaces/IEventListener.h"
+#include "proxy/IpBan.h"
 
 
 namespace xmrig {
@@ -47,10 +48,11 @@ public:
     ~Miners() override;
 
     std::vector<Miner*> miners() const;
+    inline void setIpBanHours(uint32_t hours) { m_ipBan.setDurationMs(static_cast<uint64_t>(hours) * 60 * 60 * 1000); }
 
 protected:
     void onEvent(IEvent *event) override;
-    inline void onRejectedEvent(IEvent *) override {}
+    void onRejectedEvent(IEvent *event) override;
 
 private:
     constexpr static int kTickInterval = 1 * 1000;
@@ -59,6 +61,7 @@ private:
     void remove(Miner *miner);
     void tick();
 
+    IpBan m_ipBan;
     std::map<int64_t, Miner*> m_miners;
     uv_timer_t *m_timer;
 };
